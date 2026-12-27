@@ -1,0 +1,20 @@
+services:
+  - type: web
+    name: clindata-shield-api
+    runtime: python
+    rootDir: backend
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    envVars:
+      - key: DATABASE_URL
+        sync: false
+      - key: DATA_DIRECTORY
+        value: /opt/render/project/src/data
+      - key: LLM_PROVIDER
+        value: none
+      - key: DEMO_MODE
+        value: "true"
+      - key: PSEUDONYMIZATION_KEY
+        generateValue: true
+      - key: CORS_ORIGINS
+        sync: false

@@ -1,0 +1,24 @@
+-- ClinData Shield approved query template: metformin_hba1c_v1
+-- Research question:
+-- How many patients aged 18 or over when they started metformin, with type 2 diabetes,
+-- had at least one HbA1c above 5.7% after their first metformin date?
+--
+-- Rules:
+-- 1. T2D SNOMED 44054006 (any diagnosis date)
+-- 2. Metformin via DESCRIPTION ILIKE '%metformin%' OR approved RxNorm codes
+-- 3. Earliest valid metformin START date per patient
+-- 4. Age at that date >= 18 (birthday must have occurred)
+-- 5. HbA1c LOINC 4548-4, supported units only (%, mmol/mol)
+-- 6. Normalized HbA1c > 5.7 (exact 5.7 excluded)
+-- 7. Observation calendar date STRICTLY later than first metformin date
+-- 8. Distinct patient count
+--
+-- This file documents the reviewed logic. Runtime execution uses
+-- backend/app/clinical/engine.py with DuckDB.
+
+-- Pseudocode outline (implemented in ClinicalEngine):
+-- WITH t2d AS (... CODE = '44054006'),
+-- first_metformin AS (... MIN(START) ...),
+-- eligible AS (... age >= 18 ...),
+-- hba1c AS (... CODE = '4548-4' AND normalized_value > 5.7 AND obs_date > first_metformin_date)
+-- SELECT COUNT(DISTINCT patient_id) FROM eligible JOIN t2d JOIN hba1c;

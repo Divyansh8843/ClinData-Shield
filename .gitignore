@@ -1,0 +1,43 @@
+# Environment and secrets
+.env
+.env.local
+*.pem
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+htmlcov/
+.coverage
+
+# Node
+frontend/node_modules/
+frontend/dist/
+frontend/.vite/
+
+# Data (raw/processed excluded from VCS)
+data/raw/
+data/processed/
+data/reports/
+data/*.db
+data/clindata_shield.db
+*.db
+
+# Large official CSVs (keep local only)
+coherent-clinical-data-csv/
+*.parquet
+
+# OS / IDE
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.log
+
+# Reports generated at runtime
+backend/data/

@@ -1,0 +1,15 @@
+START,STOP,PATIENT,PAYER,ENCOUNTER,CODE,DESCRIPTION,BASE_COST,PAYER_COVERAGE,DISPENSES,TOTALCOST,REASONCODE,REASONDESCRIPTION
+2018-01-15,,Q1,payer-1,enc-Q1,860975,Metformin hydrochloride 500 MG,10,8,1,10,44054006,Diabetes mellitus type 2
+2019-01-15,,Q1,payer-1,enc-Q1,860975,Metformin hydrochloride 500 MG,10,8,1,10,44054006,Diabetes mellitus type 2
+2017-03-01,,Q2,payer-1,enc-Q2,860975,Metformin hydrochloride 500 MG,10,8,1,10,44054006,Diabetes mellitus type 2
+2019-02-01,,Q3,payer-1,enc-Q3,860975,Metformin hydrochloride 500 MG,10,8,1,10,44054006,Diabetes mellitus type 2
+2020-06-01,,U18,payer-1,enc-U18,860975,Metformin hydrochloride 500 MG,10,8,1,10,44054006,Diabetes mellitus type 2
+2023-06-01,,LATE18,payer-1,enc-LATE18,860975,Metformin hydrochloride 500 MG,10,8,1,10,44054006,Diabetes mellitus type 2
+2015-01-01,,EQ57,payer-1,enc-EQ57,860975,Metformin hydrochloride 500 MG,10,8,1,10,44054006,Diabetes mellitus type 2
+2018-06-01,,BEFORE,payer-1,enc-BEFORE,860975,Metformin hydrochloride 500 MG,10,8,1,10,44054006,Diabetes mellitus type 2
+2018-06-15,,SAMEDAY,payer-1,enc-SAMEDAY,860975,Metformin hydrochloride 500 MG,10,8,1,10,44054006,Diabetes mellitus type 2
+2018-01-01,,NOBIRTH,payer-1,enc-NOBIRTH,860975,Metformin hydrochloride 500 MG,10,8,1,10,44054006,Diabetes mellitus type 2
+2018-01-01,,NODX,payer-1,enc-NODX,860975,Metformin hydrochloride 500 MG,10,8,1,10,44054006,Diabetes mellitus type 2
+2018-01-01,,BADUNIT,payer-1,enc-BADUNIT,860975,Metformin hydrochloride 500 MG,10,8,1,10,44054006,Diabetes mellitus type 2
+2018-01-01,,GHOST,payer-1,enc-GHOST,860975,Metformin hydrochloride 500 MG,10,8,1,10,44054006,Diabetes mellitus type 2
+2018-01-15,,Q1,payer-1,enc-Q1,860975,Metformin hydrochloride 500 MG,10,8,1,10,44054006,Diabetes mellitus type 2
