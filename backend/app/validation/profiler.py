@@ -14,18 +14,34 @@ from app.clinical.constants import HBA1C_LOINC, SUPPORTED_HBA1C_UNITS
 from app.ingestion.schema_map import DATASET_SCHEMAS
 
 
+def _parseable_date_expr(col: str) -> pl.Expr:
+    """Synthea/coherent dates are ISO date or datetime — take YYYY-MM-DD prefix.
+
+    Polars 1.x+ requires an explicit format for str.to_date(); auto-infer raises
+    "could not find an appropriate format to parse dates".
+    """
+    text = pl.col(col).cast(pl.Utf8).str.strip_chars()
+    # Handle YYYY-MM-DD and YYYY-MM-DDTHH:MM:SS(.sss)(Z)
+    return text.str.slice(0, 10).str.to_date("%Y-%m-%d", strict=False)
+
+
 def profile_dataset(
     path: Path,
     dataset_type: str,
     patients_path: Path | None = None,
 ) -> dict[str, Any]:
     schema = DATASET_SCHEMAS.get(dataset_type, {})
-    lazy = pl.scan_csv(path, infer_schema_length=10000)
+    # ignore_errors: some official CSVs have ragged / quoted edge rows
+    lazy = pl.scan_csv(path, infer_schema_length=10000, ignore_errors=True)
     total = int(lazy.select(pl.len()).collect().item())
 
     # Materialize a bounded sample for column-level null/empty stats + preview
     sample_n = min(total, 50_000) if total else 0
-    sample = pl.read_csv(path, n_rows=sample_n or 1, infer_schema_length=10000) if total else pl.DataFrame()
+    sample = (
+        pl.read_csv(path, n_rows=sample_n or 1, infer_schema_length=10000, ignore_errors=True)
+        if total
+        else pl.DataFrame()
+    )
     preview_df = sample.head(10) if total else pl.DataFrame()
 
     missing: dict[str, Any] = {}
@@ -45,7 +61,7 @@ def profile_dataset(
 
     # Exact duplicate count on full file can be expensive; use sample for large sets
     if total <= 200_000 and total > 0:
-        full = pl.read_csv(path, infer_schema_length=10000)
+        full = pl.read_csv(path, infer_schema_length=10000, ignore_errors=True)
         duplicates = {"exact_duplicate_rows": int(full.height - full.unique().height), "scope": "full"}
     else:
         duplicates = {
@@ -58,12 +74,12 @@ def profile_dataset(
     for col in schema.get("date_columns", []):
         if col not in (sample.columns if total else []):
             continue
-        # Exact invalid date count via lazy scan
+        # Exact invalid date count via lazy scan (explicit ISO date format)
         bad = (
             lazy.filter(
                 pl.col(col).is_not_null()
                 & (pl.col(col).cast(pl.Utf8).str.strip_chars() != "")
-                & pl.col(col).cast(pl.Utf8).str.to_date(strict=False).is_null()
+                & _parseable_date_expr(col).is_null()
             )
             .select(pl.len())
             .collect()

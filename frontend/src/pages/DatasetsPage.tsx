@@ -88,19 +88,36 @@ export function DatasetsPage() {
     }
   }
 
-  const handleLoadCoherent = async () => {
+  const handleLoadOfficial = async () => {
     setActionError(null)
     setActionInfo(null)
+
+    const officialTypes = new Set(
+      (datasets ?? []).filter((d) => !d.is_demo_data).map((d) => d.dataset_type),
+    )
+    const required = ['patients', 'conditions', 'medications', 'observations']
+    const alreadyReady = required.every((t) => officialTypes.has(t))
+
+    if (alreadyReady) {
+      setActionInfo(
+        'Official CSVs are already loaded. Click Process Pipeline, then run Research (expected cohort ≈ 66).',
+      )
+      return
+    }
+
+    // Try server folder (local/dev). On Render this 404s without wiping uploads.
     try {
       const created = await loadCoherent.mutateAsync()
       setActionInfo(
-        `Clean slate + loaded ${created.length} official datasets. Process Pipeline, then Research.`,
+        `Loaded ${created.length} official datasets. Click Process Pipeline, then Research.`,
       )
-    } catch (e) {
-      const msg = getErrorMessage(e)
-      setActionError(
-        `${msg} Tip for Render/production: drag-and-drop the four official CSVs instead of Load Official.`,
+      return
+    } catch {
+      // Production path: guide user to upload (same as Load Demo simplicity)
+      setActionInfo(
+        'Official files are not on the server yet. Select patients.csv, conditions.csv, medications.csv, and observations.csv to upload — then Process Pipeline.',
       )
+      fileRef.current?.click()
     }
   }
 
@@ -159,8 +176,8 @@ export function DatasetsPage() {
             </Button>
             <Button
               variant="outline"
-              onClick={() => void handleLoadCoherent()}
-              loading={loadCoherent.isPending}
+              onClick={() => void handleLoadOfficial()}
+              loading={loadCoherent.isPending || upload.isPending}
             >
               <Database className="h-4 w-4" />
               Load Official

@@ -15,7 +15,11 @@ from app.config import get_settings
 from app.database.models import DataQualityReport, Dataset
 from app.ingestion.loader import inspect_csv
 from app.ingestion.schema_map import detect_dataset_type
-from app.processing.pipeline import load_coherent_datasets, load_sample_datasets
+from app.processing.pipeline import (
+    load_coherent_datasets,
+    load_sample_datasets,
+    resolve_coherent_dir,
+)
 from app.schemas.datasets import DatasetOut, DatasetProfileOut
 from app.validation.profiler import profile_dataset
 
@@ -156,7 +160,36 @@ def load_demo(db: Session = Depends(get_db)) -> list[Dataset]:
 
 @router.post("/load-coherent", response_model=list[DatasetOut])
 def load_coherent(db: Session = Depends(get_db)) -> list[Dataset]:
-    """Load official coherent folder after wiping any existing datasets (clean slate)."""
+    """Load official coherent folder when present on the host.
+
+    Never clears existing uploads before verifying the folder exists — on Render
+    the folder is usually absent; users should Upload Official CSVs instead.
+    If four official datasets are already uploaded, return them as-is.
+    """
+    existing_official = (
+        db.query(Dataset)
+        .filter(Dataset.is_demo_data.is_(False), Dataset.status != "missing_file")
+        .all()
+    )
+    types = {d.dataset_type for d in existing_official}
+    required = {"patients", "conditions", "medications", "observations"}
+    if required.issubset(types):
+        # Prefer newest of each type
+        by_type: dict[str, Dataset] = {}
+        for ds in sorted(existing_official, key=lambda d: d.created_at or d.id):
+            by_type[ds.dataset_type] = ds
+        return [by_type[t] for t in ("patients", "conditions", "medications", "observations")]
+
+    if resolve_coherent_dir() is None:
+        raise HTTPException(
+            status_code=404,
+            detail=(
+                "Official coherent folder is not on this server. "
+                "Upload patients.csv, conditions.csv, medications.csv, and observations.csv "
+                "with Upload Official / drag-and-drop, then click Process Pipeline."
+            ),
+        )
+
     clear_datasets(db, mode="all")
     try:
         return load_coherent_datasets(db)

@@ -52,7 +52,7 @@ def pseudonymize_file(
     dataset_type: str,
     key: str | None = None,
 ) -> Path:
-    df = pl.read_csv(source, infer_schema_length=10000)
+    df = pl.read_csv(source, infer_schema_length=10000, ignore_errors=True)
     id_cols = {
         "patients": ["Id"],
         "conditions": ["PATIENT"],
