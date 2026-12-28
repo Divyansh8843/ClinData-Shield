@@ -14,6 +14,27 @@ from app.database.models import ClinicalQuery, Dataset, QueryResult
 from app.schemas.clinical import ClinicalCriteria
 
 
+def _latest_usable_dataset(db: Session, dtype: str) -> Dataset | None:
+    """Return newest dataset of a type whose file still exists on disk."""
+    candidates = (
+        db.query(Dataset)
+        .filter(
+            Dataset.dataset_type == dtype,
+            Dataset.status.in_(["processed", "uploaded"]),
+        )
+        .order_by(Dataset.updated_at.desc())
+        .all()
+    )
+    for ds in candidates:
+        processed_ok = bool(ds.processed_path and Path(ds.processed_path).exists())
+        raw_ok = bool(ds.raw_path and Path(ds.raw_path).exists())
+        if processed_ok or raw_ok:
+            return ds
+        ds.status = "missing_file"
+    db.commit()
+    return None
+
+
 def resolve_dataset_paths(db: Session) -> tuple[dict[str, Path], bool]:
     """Resolve latest usable file per dataset type.
 
@@ -21,39 +42,30 @@ def resolve_dataset_paths(db: Session) -> tuple[dict[str, Path], bool]:
     Official coherent data can be queried directly from raw paths.
     """
     paths: dict[str, Path] = {}
-    is_demo = False
+    flags: list[bool] = []
     for dtype in ("patients", "conditions", "medications", "observations"):
-        ds = (
-            db.query(Dataset)
-            .filter(Dataset.dataset_type == dtype, Dataset.status.in_(["processed", "uploaded"]))
-            .order_by(Dataset.updated_at.desc())
-            .first()
-        )
+        ds = _latest_usable_dataset(db, dtype)
         if not ds:
-            raise ValueError(f"Missing required dataset type: {dtype}")
+            raise ValueError(
+                f"Missing required dataset type: {dtype}. "
+                "Upload the four CSVs or click Load Demo, then try again."
+            )
         path = Path(ds.processed_path) if ds.processed_path and Path(ds.processed_path).exists() else None
         if path is None:
             path = Path(ds.raw_path) if ds.raw_path else None
         if path is None or not path.exists():
-            raise ValueError(f"No usable file for dataset type: {dtype}")
+            raise ValueError(
+                f"No usable file for dataset type: {dtype}. "
+                "Files may have been lost after a server restart — please re-upload."
+            )
         paths[dtype] = path
-        is_demo = is_demo or bool(ds.is_demo_data)
-    # Guard: do not mix demo and official sources silently
-    demo_flags = []
-    for dtype in paths:
-        ds = (
-            db.query(Dataset)
-            .filter(Dataset.dataset_type == dtype, Dataset.status.in_(["processed", "uploaded"]))
-            .order_by(Dataset.updated_at.desc())
-            .first()
-        )
-        if ds:
-            demo_flags.append(bool(ds.is_demo_data))
-    if demo_flags and any(demo_flags) and not all(demo_flags):
+        flags.append(bool(ds.is_demo_data))
+
+    if flags and any(flags) and not all(flags):
         raise ValueError(
             "Mixed demo and official datasets detected. Load only one source before running the query."
         )
-    return paths, is_demo
+    return paths, any(flags)
 
 
 def execute_approved_query(
@@ -65,7 +77,6 @@ def execute_approved_query(
     if criteria is None:
         criteria = ClinicalCriteria()
 
-    # Only approved criteria may execute
     approved = ClinicalCriteria()
     if criteria.model_dump() != approved.model_dump():
         raise ValueError(

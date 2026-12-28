@@ -206,25 +206,43 @@ def resolve_coherent_dir() -> Path | None:
 
 
 def load_sample_datasets(db: Session) -> list[Dataset]:
-    """Load clearly labeled synthetic demo datasets from data/sample."""
-    settings = get_settings()
-    return _register_dataset_files(
+    """Load clearly labeled synthetic demo datasets from data/sample.
+
+    Always regenerates/ensures sample files exist so production (Render) works
+    even when data/sample was not committed to git.
+    """
+    from app.bootstrap import ensure_sample_csvs
+
+    sample_dir = ensure_sample_csvs()
+    created = _register_dataset_files(
         db,
-        settings.data_dir / "sample",
+        sample_dir,
         raw_subdir="demo",
         is_demo_data=True,
         event_type="demo_datasets_loaded",
         copy_files=True,
     )
+    if not created:
+        raise FileNotFoundError(
+            "Demo datasets could not be created. Check DATA_DIRECTORY write permissions."
+        )
+    return created
 
 
 def load_coherent_datasets(db: Session) -> list[Dataset]:
-    """Load official coherent CSV folder if present (not demo data)."""
+    """Load official coherent CSV folder if present (not demo data).
+
+    On Render/Vercel hosts the large coherent folder is usually absent — users
+    should upload the four CSVs via drag-and-drop instead.
+    """
     source = resolve_coherent_dir()
     if source is None:
         raise FileNotFoundError(
-            "Official coherent CSV folder not found. Place patients/conditions/"
-            "medications/observations under coherent-clinical-data-csv/ at the repo root."
+            "Official coherent CSV folder not found on this server. "
+            "In production, use Upload CSV / drag-and-drop for patients.csv, "
+            "conditions.csv, medications.csv, and observations.csv from your local "
+            "coherent-clinical-data-csv folder. "
+            "(Load Official only works when that folder is mounted on the host.)"
         )
     return _register_dataset_files(
         db,

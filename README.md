@@ -95,6 +95,23 @@ docker compose up --build
 - Backend: http://localhost:8000
 - Postgres: localhost:5432
 
+## Production notes (Render + Neon + Vercel)
+
+| Issue | Fix |
+|-------|-----|
+| Load Demo empty | Backend now auto-generates sample CSVs on startup |
+| Load Official 404 | Expected on Render — **drag-and-drop / Upload** the 4 coherent CSVs instead |
+| Profile 500 after restart | Ephemeral disk lost files; stale DB rows are pruned; re-upload or Load Demo |
+| Neon `postgres://` URL | Auto-normalized to `postgresql://` |
+
+**Required Render env vars**
+- `DATABASE_URL` = Neon connection string (`?sslmode=require`)
+- `DATA_DIRECTORY` = `/opt/render/project/src/data`
+- `CORS_ORIGINS` = your Vercel URL (or `*` for open demo)
+- `VITE_API_BASE_URL` on Vercel = your Render API URL (e.g. `https://….onrender.com`)
+
+**Official data on production:** upload `patients.csv`, `conditions.csv`, `medications.csv`, `observations.csv` via the Datasets drag-and-drop zone, then Process Pipeline → Research.
+
 ## Dataset requirements
 
 Four CSVs with Synthea-like schemas (see [docs/data_dictionary.md](docs/data_dictionary.md)).

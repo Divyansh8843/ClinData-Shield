@@ -16,6 +16,8 @@ COPY tests ./tests
 ENV PYTHONPATH=/app
 ENV DATA_DIRECTORY=/app/data
 
+RUN python scripts/generate_sample_data.py || true
+
 EXPOSE 8000
 
 CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]

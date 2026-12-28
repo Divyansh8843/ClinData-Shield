@@ -17,8 +17,17 @@ class Base(DeclarativeBase):
 def _make_engine():
     settings = get_settings()
     url = settings.database_url
-    connect_args = {"check_same_thread": False} if url.startswith("sqlite") else {}
-    return create_engine(url, future=True, connect_args=connect_args)
+    connect_args: dict = {}
+    if url.startswith("sqlite"):
+        connect_args = {"check_same_thread": False}
+    # Neon and managed Postgres: keep connections healthy across idle periods
+    return create_engine(
+        url,
+        future=True,
+        connect_args=connect_args,
+        pool_pre_ping=True,
+        pool_recycle=300,
+    )
 
 
 engine = _make_engine()

@@ -3,8 +3,9 @@ services:
     name: clindata-shield-api
     runtime: python
     rootDir: backend
-    buildCommand: pip install -r requirements.txt
+    buildCommand: pip install -r requirements.txt && python scripts/generate_sample_data.py
     startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    plan: free
     envVars:
       - key: DATABASE_URL
         sync: false
@@ -18,3 +19,5 @@ services:
         generateValue: true
       - key: CORS_ORIGINS
         sync: false
+      - key: MAX_UPLOAD_MB
+        value: "512"

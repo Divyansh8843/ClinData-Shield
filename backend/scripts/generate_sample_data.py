@@ -8,9 +8,11 @@ from __future__ import annotations
 import csv
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[2]
+BACKEND = Path(__file__).resolve().parents[1]
+ROOT = BACKEND.parent
 OUT = ROOT / "data" / "sample"
-FIXTURE_OUT = Path(__file__).resolve().parents[1] / "tests" / "fixtures"
+BACKEND_OUT = BACKEND / "data" / "sample"
+FIXTURE_OUT = BACKEND / "tests" / "fixtures"
 
 
 def _patient(pid: str, birth: str, first: str = "Demo", last: str = "Patient") -> dict:
@@ -190,7 +192,7 @@ def write_csv(path: Path, rows: list[dict]) -> None:
 
 def main() -> None:
     patients, conditions, medications, observations = build_rows()
-    for base in (OUT, FIXTURE_OUT):
+    for base in (OUT, BACKEND_OUT, FIXTURE_OUT):
         write_csv(base / "patients.csv", patients)
         write_csv(base / "conditions.csv", conditions)
         write_csv(base / "medications.csv", medications)
@@ -201,7 +203,7 @@ def main() -> None:
             "Expected cohort count for metformin_hba1c_v1 = 3 (patients Q1, Q2, Q3).\n",
             encoding="utf-8",
         )
-    print(f"Wrote synthetic demo CSVs to {OUT} and {FIXTURE_OUT}")
+    print(f"Wrote synthetic demo CSVs to {OUT}, {BACKEND_OUT}, and {FIXTURE_OUT}")
     print("Expected cohort count: 3")
 
 
