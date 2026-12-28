@@ -223,6 +223,16 @@ def run_research_workflow(
         state["is_demo_data"] = bool(existing_result.get("is_demo_data"))
         return state
 
+    # Auto-route clear data-dictionary questions even if user stayed in research mode
+    q_lower = question.lower()
+    if mode == "research" and any(
+        phrase in q_lower
+        for phrase in ["what columns", "which columns", "data dictionary", "schema", "list columns", "fields in"]
+    ):
+        state["answer"] = _dictionary_answer(question, docs or "")
+        state["used_fallback"] = not settings.llm_available
+        return state
+
     # research mode
     criteria = _llm_extract(question)
     if criteria is None:

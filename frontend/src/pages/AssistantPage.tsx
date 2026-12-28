@@ -16,10 +16,19 @@ import { useAskAI } from '@/hooks/useAI'
 import { cn, formatNumber, getErrorMessage } from '@/lib/utils'
 import type { ChatMessage, ExtractedCriteria } from '@/types'
 
-const SUGGESTIONS = [
-  'How many T2D patients started metformin and later had HbA1c > 5.7%?',
-  'Explain the approved research criteria',
-  'What columns are in the observations dataset?',
+const SUGGESTIONS: Array<{ text: string; mode: (typeof MODES)[number]['id'] }> = [
+  {
+    text: 'How many T2D patients started metformin and later had HbA1c > 5.7%?',
+    mode: 'research',
+  },
+  {
+    text: 'Explain the approved research criteria',
+    mode: 'research',
+  },
+  {
+    text: 'What columns are in the observations dataset?',
+    mode: 'dictionary',
+  },
 ]
 
 const MODES = [
@@ -294,9 +303,13 @@ export function AssistantPage() {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' })
   }, [messages, ask.isPending])
 
-  const send = async (question: string) => {
+  const send = async (question: string, overrideMode?: (typeof MODES)[number]['id']) => {
     const trimmed = question.trim()
     if (!trimmed || ask.isPending) return
+    const activeMode = overrideMode ?? mode
+    if (overrideMode && overrideMode !== mode) {
+      setMode(overrideMode)
+    }
 
     const userMsg: ChatMessage = {
       id: crypto.randomUUID(),
@@ -308,7 +321,7 @@ export function AssistantPage() {
     setInput('')
 
     try {
-      const response = await ask.mutateAsync({ question: trimmed, mode })
+      const response = await ask.mutateAsync({ question: trimmed, mode: activeMode })
       setMessages((prev) => [
         ...prev,
         {
@@ -385,13 +398,18 @@ export function AssistantPage() {
                   <div className="mt-6 flex w-full max-w-lg flex-col gap-2">
                     {SUGGESTIONS.map((s) => (
                       <button
-                        key={s}
+                        key={s.text}
                         type="button"
-                        className="rounded-md border border-slate-200 bg-white px-3 py-2.5 text-left text-xs leading-relaxed text-slate-600 transition hover:border-teal-300 hover:bg-teal-50/50 hover:text-navy"
-                        onClick={() => void send(s)}
+                        className="flex items-center justify-between gap-2 rounded-md border border-slate-200 bg-white px-3 py-2.5 text-left text-xs leading-relaxed text-slate-600 transition hover:border-teal-300 hover:bg-teal-50/50 hover:text-navy"
+                        onClick={() => void send(s.text, s.mode)}
                       >
-                        <Sparkles className="mr-1.5 inline h-3.5 w-3.5 text-teal-600" />
-                        {s}
+                        <span>
+                          <Sparkles className="mr-1.5 inline h-3.5 w-3.5 text-teal-600" />
+                          {s.text}
+                        </span>
+                        <Badge variant="default" className="shrink-0 text-[10px] capitalize">
+                          {s.mode}
+                        </Badge>
                       </button>
                     ))}
                   </div>
@@ -417,12 +435,25 @@ export function AssistantPage() {
                       <FormattedAnswer content={msg.content} />
                     )}
 
-                    {msg.response?.criteria && (
+                    {msg.response?.criteria && msg.response.approved && (
                       <div className="mt-3 overflow-hidden rounded-md border border-slate-200 bg-white p-3 text-slate-800">
                         <p className="mb-2 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
                           Extracted criteria
                         </p>
                         <CriteriaCard criteria={msg.response.criteria} compact />
+                      </div>
+                    )}
+
+                    {msg.response?.criteria && !msg.response.approved && (
+                      <div className="mt-3 flex items-start gap-2 rounded-md border border-red-200 bg-red-50 px-3 py-2.5 text-xs text-red-900">
+                        <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-red-600" />
+                        <div className="min-w-0">
+                          <p className="font-semibold">Guardrail Active · Unsupported Request</p>
+                          <p className="mt-0.5 text-red-800">
+                            {msg.response.criteria.unsupported_reason ||
+                              'Outside the approved metformin_hba1c_v1 research template.'}
+                          </p>
+                        </div>
                       </div>
                     )}
 

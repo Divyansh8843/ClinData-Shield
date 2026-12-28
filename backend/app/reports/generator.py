@@ -230,18 +230,21 @@ def _build_styles() -> dict[str, ParagraphStyle]:
             "Brand",
             parent=base["Normal"],
             fontName="Helvetica-Bold",
-            fontSize=18,
+            fontSize=19,
+            leading=24,
             textColor=WHITE,
             alignment=TA_LEFT,
-            spaceAfter=2,
+            spaceAfter=4,
         ),
         "tagline": ParagraphStyle(
             "Tagline",
             parent=base["Normal"],
             fontName="Helvetica",
-            fontSize=9,
+            fontSize=9.5,
+            leading=13,
             textColor=colors.HexColor("#99F6E4"),
             alignment=TA_LEFT,
+            spaceBefore=2,
         ),
         "h1": ParagraphStyle(
             "H1",
@@ -336,10 +339,25 @@ def _build_styles() -> dict[str, ParagraphStyle]:
 
 
 def _header_table(styles: dict[str, ParagraphStyle], is_demo_data: bool) -> Table:
-    left = [
-        Paragraph("ClinData Shield", styles["brand"]),
-        Paragraph("Secure. Validate. Analyse. Trust.", styles["tagline"]),
-    ]
+    left_inner = Table(
+        [
+            [Paragraph("ClinData Shield", styles["brand"])],
+            [Paragraph("Secure. Validate. Analyse. Trust.", styles["tagline"])],
+        ],
+        colWidths=[4.0 * inch],
+    )
+    left_inner.setStyle(
+        TableStyle(
+            [
+                ("LEFTPADDING", (0, 0), (-1, -1), 0),
+                ("RIGHTPADDING", (0, 0), (-1, -1), 0),
+                ("TOPPADDING", (0, 0), (-1, 0), 0),
+                ("BOTTOMPADDING", (0, 0), (-1, 0), 2),
+                ("TOPPADDING", (0, 1), (-1, 1), 2),
+                ("BOTTOMPADDING", (0, 1), (-1, 1), 0),
+            ]
+        )
+    )
     right = Paragraph(
         f"{'SYNTHETIC DEMO' if is_demo_data else 'OFFICIAL DATASET'}<br/>Clinical Research Report",
         ParagraphStyle(
@@ -348,19 +366,19 @@ def _header_table(styles: dict[str, ParagraphStyle], is_demo_data: bool) -> Tabl
             fontSize=9,
             textColor=WHITE,
             alignment=TA_RIGHT,
-            leading=12,
+            leading=13,
         ),
     )
-    table = Table([[left, right]], colWidths=[4.2 * inch, 2.8 * inch])
+    table = Table([[left_inner, right]], colWidths=[4.2 * inch, 2.8 * inch])
     table.setStyle(
         TableStyle(
             [
                 ("BACKGROUND", (0, 0), (-1, -1), NAVY),
                 ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-                ("LEFTPADDING", (0, 0), (-1, -1), 14),
-                ("RIGHTPADDING", (0, 0), (-1, -1), 14),
-                ("TOPPADDING", (0, 0), (-1, -1), 12),
-                ("BOTTOMPADDING", (0, 0), (-1, -1), 12),
+                ("LEFTPADDING", (0, 0), (-1, -1), 16),
+                ("RIGHTPADDING", (0, 0), (-1, -1), 16),
+                ("TOPPADDING", (0, 0), (-1, -1), 16),
+                ("BOTTOMPADDING", (0, 0), (-1, -1), 16),
             ]
         )
     )

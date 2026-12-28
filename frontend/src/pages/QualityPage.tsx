@@ -178,7 +178,18 @@ export function QualityPage() {
                       <TableCell>{summaryNumber(r.summary, 'error_count')}</TableCell>
                       <TableCell>{formatDate(r.created_at)}</TableCell>
                       <TableCell>
-                        {r.is_demo_data && <Badge variant="demo">Demo</Badge>}
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <Badge variant={r.is_demo_data ? 'demo' : 'info'}>
+                            {r.is_demo_data ? 'Demo' : 'Official'}
+                          </Badge>
+                          {summaryNumber(r.summary, 'error_count') > 0 ? (
+                            <Badge variant="danger">Errors</Badge>
+                          ) : summaryNumber(r.summary, 'warning_count') > 0 ? (
+                            <Badge variant="warning">Warning</Badge>
+                          ) : (
+                            <Badge variant="success">Passed</Badge>
+                          )}
+                        </div>
                       </TableCell>
                     </TableRow>
                   ))}
