@@ -6,14 +6,13 @@ if the secret key or linkage materials are compromised.
 
 from __future__ import annotations
 
+import gc
 import hashlib
 import hmac
 from pathlib import Path
 
+import duckdb
 import polars as pl
-import pyarrow as pa
-import pyarrow.csv as pa_csv
-import pyarrow.parquet as pq
 
 from app.config import get_settings
 
@@ -63,7 +62,7 @@ def pseudonymize_file(
     dataset_type: str,
     key: str | None = None,
 ) -> Path:
-    """Stream-pseudonymize CSV to Parquet or CSV in bounded batches (low RAM)."""
+    """Stream-pseudonymize CSV directly to ZSTD Parquet via DuckDB (low RAM)."""
     id_cols = {
         "patients": ["Id"],
         "conditions": ["PATIENT"],
@@ -73,65 +72,70 @@ def pseudonymize_file(
     pii_cols = {"SSN", "DRIVERS", "PASSPORT", "FIRST", "LAST", "MAIDEN", "ADDRESS"}
 
     destination.parent.mkdir(parents=True, exist_ok=True)
-    id_cache: dict[str, str] = {}
 
     if destination.suffix.lower() == ".parquet":
-        # Read header once so every streamed batch shares an identical all-string Arrow schema
-        header = pl.read_csv(source, n_rows=0, infer_schema_length=0, ignore_errors=True).columns
-        if not header:
-            pl.DataFrame().write_parquet(destination)
-            return destination
+        escaped_src = str(source.resolve()).replace("\\", "/").replace("'", "''")
+        escaped_dst = str(destination.resolve()).replace("\\", "/").replace("'", "''")
 
-        col_types = {c: pa.string() for c in header}
-        read_opts = pa_csv.ReadOptions(block_size=8 * 1024 * 1024)
-        parse_opts = pa_csv.ParseOptions(invalid_row_handler=lambda _row: "skip")
-        convert_opts = pa_csv.ConvertOptions(
-            strings_can_be_null=True,
-            column_types=col_types,
-            include_columns=header,
-        )
-
-        writer: pq.ParquetWriter | None = None
+        con = duckdb.connect()
         try:
-            reader = pa_csv.open_csv(
-                source,
-                read_options=read_opts,
-                parse_options=parse_opts,
-                convert_options=convert_opts,
+            con.execute("SET memory_limit='128MB'; SET threads=1; SET preserve_insertion_order=false;")
+            con.execute(
+                f"CREATE TEMP VIEW src AS SELECT * FROM read_csv_auto('{escaped_src}', "
+                "all_varchar=true, ignore_errors=true, sample_size=2000);"
             )
-            for record_batch in reader:
-                if record_batch.num_rows == 0:
-                    continue
-                batch = pl.from_arrow(record_batch)
-                if not isinstance(batch, pl.DataFrame):
-                    batch = pl.DataFrame()
-                drop_cols = [c for c in batch.columns if c in pii_cols]
-                if drop_cols:
-                    batch = batch.drop(drop_cols)
-                batch = pseudonymize_dataframe(batch, id_cols, key, cache=id_cache)
-                table = batch.to_arrow()
-                if writer is None:
-                    writer = pq.ParquetWriter(
-                        destination,
-                        table.schema,
-                        compression="snappy",
-                    )
-                writer.write_table(table)
-            if writer is None:
-                empty_df = pl.read_csv(source, n_rows=0, infer_schema_length=0, ignore_errors=True)
-                drop_cols = [c for c in empty_df.columns if c in pii_cols]
-                if drop_cols:
-                    empty_df = empty_df.drop(drop_cols)
-                empty_df.write_parquet(destination)
+            cols = [row[0] for row in con.execute("SELECT * FROM src LIMIT 0").description]
+            if not cols:
+                pl.DataFrame().write_parquet(destination)
+                return destination
+
+            keep_cols = [c for c in cols if c not in pii_cols]
+            active_id_col = next((c for c in id_cols if c in keep_cols), None)
+
+            if active_id_col:
+                # Build compact unique-ID pseudonym map (only ~3.5k rows for Coherent)
+                rows = con.execute(
+                    f'SELECT DISTINCT "{active_id_col}" FROM src '
+                    f'WHERE "{active_id_col}" IS NOT NULL AND trim("{active_id_col}") != \'\''
+                ).fetchall()
+                con.execute("CREATE TEMP TABLE id_map (orig VARCHAR, pseudo VARCHAR);")
+                if rows:
+                    pairs = [(r[0], pseudonymize_value(str(r[0]), key)) for r in rows]
+                    con.executemany("INSERT INTO id_map VALUES (?, ?)", pairs)
+                    del pairs
+                del rows
+
+                select_exprs = [
+                    f'id_map.pseudo AS "{c}"' if c == active_id_col else f'src."{c}"'
+                    for c in keep_cols
+                ]
+                con.execute(
+                    f"""
+                    COPY (
+                        SELECT {', '.join(select_exprs)}
+                        FROM src
+                        LEFT JOIN id_map ON src."{active_id_col}" = id_map.orig
+                    ) TO '{escaped_dst}' (FORMAT PARQUET, COMPRESSION ZSTD);
+                    """
+                )
+            else:
+                select_exprs = [f'src."{c}"' for c in keep_cols]
+                con.execute(
+                    f"""
+                    COPY (
+                        SELECT {', '.join(select_exprs)} FROM src
+                    ) TO '{escaped_dst}' (FORMAT PARQUET, COMPRESSION ZSTD);
+                    """
+                )
         finally:
-            if writer is not None:
-                writer.close()
+            con.close()
+        gc.collect()
         return destination
 
     df = pl.read_csv(source, infer_schema_length=0, ignore_errors=True, low_memory=True)
     drop_cols = [c for c in df.columns if c in pii_cols]
     if drop_cols:
         df = df.drop(drop_cols)
-    df = pseudonymize_dataframe(df, id_cols, key, cache=id_cache)
+    df = pseudonymize_dataframe(df, id_cols, key)
     df.write_csv(destination)
     return destination

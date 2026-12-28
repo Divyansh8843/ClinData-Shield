@@ -89,6 +89,7 @@ class ClinicalEngine:
 
         con = duckdb.connect()
         try:
+            con.execute("SET memory_limit='256MB'; SET threads=1; SET preserve_insertion_order=false;")
             self._register_tables(
                 con, patients_path, conditions_path, medications_path, observations_path
             )

@@ -1,28 +1,25 @@
 """Data profiling and quality validation.
 
-Uses Polars lazy scans where possible so large observation CSVs remain tractable.
+Uses bounded DuckDB streaming scans (`memory_limit='96MB'`, single thread,
+`preserve_insertion_order=false`) so 200+ MB observation CSVs fit easily inside
+512 MB free-tier hosts without OOM kills.
 """
 
 from __future__ import annotations
 
+import gc
 from pathlib import Path
 from typing import Any
 
+import duckdb
 import polars as pl
 
 from app.clinical.constants import HBA1C_LOINC, SUPPORTED_HBA1C_UNITS
 from app.ingestion.schema_map import DATASET_SCHEMAS
 
 
-def _parseable_date_expr(col: str) -> pl.Expr:
-    """Synthea/coherent dates are ISO date or datetime — take YYYY-MM-DD prefix.
-
-    Polars 1.x+ requires an explicit format for str.to_date(); auto-infer raises
-    "could not find an appropriate format to parse dates".
-    """
-    text = pl.col(col).cast(pl.Utf8).str.strip_chars()
-    # Handle YYYY-MM-DD and YYYY-MM-DDTHH:MM:SS(.sss)(Z)
-    return text.str.slice(0, 10).str.to_date("%Y-%m-%d", strict=False)
+def _sql_path(path: Path) -> str:
+    return str(path.resolve()).replace("\\", "/").replace("'", "''")
 
 
 def profile_dataset(
@@ -31,17 +28,74 @@ def profile_dataset(
     patients_path: Path | None = None,
 ) -> dict[str, Any]:
     schema = DATASET_SCHEMAS.get(dataset_type, {})
-    # ignore_errors: some official CSVs have ragged / quoted edge rows
-    lazy = pl.scan_csv(path, infer_schema_length=10000, ignore_errors=True, low_memory=True)
-    total = int(lazy.select(pl.len()).collect().item())
+    escaped_path = _sql_path(path)
 
-    # Materialize a bounded sample for column-level null/empty stats + preview
-    sample_n = min(total, 20_000) if total else 0
+    # Single-pass streaming stats via DuckDB (tiny RAM footprint on large CSVs)
+    con = duckdb.connect()
+    try:
+        con.execute("SET memory_limit='128MB'; SET threads=1; SET preserve_insertion_order=false;")
+        con.execute(
+            f"CREATE TEMP VIEW src AS SELECT * FROM read_csv_auto('{escaped_path}', "
+            "all_varchar=true, ignore_errors=true, sample_size=2000);"
+        )
+        total = int(con.execute("SELECT COUNT(*) FROM src").fetchone()[0])
+        src_cols = [row[0] for row in con.execute("SELECT * FROM src LIMIT 0").description]
+
+        invalid_dates: dict[str, Any] = {}
+        for col in schema.get("date_columns", []):
+            if col not in src_cols:
+                continue
+            bad = con.execute(
+                f"""
+                SELECT COUNT(*) FROM src
+                WHERE "{col}" IS NOT NULL
+                  AND trim(CAST("{col}" AS VARCHAR)) != ''
+                  AND try_strptime(substr(trim(CAST("{col}" AS VARCHAR)), 1, 10), '%Y-%m-%d') IS NULL
+                """
+            ).fetchone()[0]
+            invalid_dates[col] = {"invalid_count": int(bad)}
+
+        invalid_references: dict[str, Any] = {"broken_patient_refs": 0}
+        if patients_path and patients_path.exists() and dataset_type != "patients" and total > 0:
+            id_col = schema.get("id_column", "PATIENT")
+            if id_col in src_cols:
+                escaped_pat = _sql_path(patients_path)
+                con.execute(
+                    f"CREATE TEMP VIEW pat AS SELECT DISTINCT CAST(\"Id\" AS VARCHAR) AS pid "
+                    f"FROM read_csv_auto('{escaped_pat}', all_varchar=true, ignore_errors=true, sample_size=2000);"
+                )
+                broken = con.execute(
+                    f"""
+                    SELECT COUNT(*) FROM src
+                    LEFT JOIN pat ON CAST(src."{id_col}" AS VARCHAR) = pat.pid
+                    WHERE pat.pid IS NULL
+                    """
+                ).fetchone()[0]
+                invalid_references["broken_patient_refs"] = int(broken)
+
+        unit_issues: dict[str, Any] = {"incompatible_hba1c_units": 0}
+        if dataset_type == "observations" and "CODE" in src_cols and "UNITS" in src_cols and total > 0:
+            supported_sql = ", ".join(
+                "'" + u.lower().replace("'", "''") + "'" for u in sorted({u.lower() for u in SUPPORTED_HBA1C_UNITS})
+            )
+            bad_units = con.execute(
+                f"""
+                SELECT COUNT(*) FROM src
+                WHERE CAST("CODE" AS VARCHAR) = '{HBA1C_LOINC}'
+                  AND lower(trim(COALESCE(CAST("UNITS" AS VARCHAR), ''))) NOT IN ({supported_sql})
+                """
+            ).fetchone()[0]
+            unit_issues["incompatible_hba1c_units"] = int(bad_units)
+    finally:
+        con.close()
+
+    # Materialize a small bounded sample for column-level missingness, schema profile, and 10-row preview
+    sample_n = min(total, 10_000) if total else 0
     sample = (
         pl.read_csv(
             path,
             n_rows=sample_n or 1,
-            infer_schema_length=10000,
+            infer_schema_length=2000,
             ignore_errors=True,
             low_memory=True,
         )
@@ -65,9 +119,9 @@ def profile_dataset(
             "sample_rows": sample.height,
         }
 
-    # Exact duplicate count on full file can be expensive; use sample for large sets
-    if total <= 100_000 and total > 0:
-        full = pl.read_csv(path, infer_schema_length=10000, ignore_errors=True, low_memory=True)
+    # Exact duplicate count on small datasets; bounded sample on large datasets
+    if 0 < total <= 50_000:
+        full = pl.read_csv(path, infer_schema_length=2000, ignore_errors=True, low_memory=True)
         duplicates = {"exact_duplicate_rows": int(full.height - full.unique().height), "scope": "full"}
         del full
     else:
@@ -76,58 +130,6 @@ def profile_dataset(
             "scope": "sample",
             "sample_rows": sample.height,
         }
-
-    invalid_dates: dict[str, Any] = {}
-    for col in schema.get("date_columns", []):
-        if col not in (sample.columns if total else []):
-            continue
-        # Exact invalid date count via lazy scan (explicit ISO date format)
-        bad = (
-            lazy.filter(
-                pl.col(col).is_not_null()
-                & (pl.col(col).cast(pl.Utf8).str.strip_chars() != "")
-                & _parseable_date_expr(col).is_null()
-            )
-            .select(pl.len())
-            .collect()
-            .item()
-        )
-        invalid_dates[col] = {"invalid_count": int(bad)}
-
-    invalid_references: dict[str, Any] = {"broken_patient_refs": 0}
-    if patients_path and patients_path.exists() and dataset_type != "patients":
-        id_col = schema.get("id_column", "PATIENT")
-        patient_ids = (
-            pl.scan_csv(patients_path, infer_schema_length=10000, ignore_errors=True, low_memory=True)
-            .select(pl.col("Id").cast(pl.Utf8).alias("pid"))
-            .unique()
-        )
-        broken = (
-            lazy.select(pl.col(id_col).cast(pl.Utf8).alias("pid"))
-            .join(patient_ids, on="pid", how="anti")
-            .select(pl.len())
-            .collect()
-            .item()
-        )
-        invalid_references["broken_patient_refs"] = int(broken)
-
-    unit_issues: dict[str, Any] = {"incompatible_hba1c_units": 0}
-    if dataset_type == "observations":
-        supported = list({u.lower() for u in SUPPORTED_HBA1C_UNITS})
-        bad_units = (
-            lazy.filter(pl.col("CODE").cast(pl.Utf8) == HBA1C_LOINC)
-            .filter(
-                ~pl.col("UNITS")
-                .cast(pl.Utf8)
-                .str.strip_chars()
-                .str.to_lowercase()
-                .is_in(supported)
-            )
-            .select(pl.len())
-            .collect()
-            .item()
-        )
-        unit_issues["incompatible_hba1c_units"] = int(bad_units)
 
     column_profile = []
     for col in sample.columns if total else []:
@@ -140,6 +142,10 @@ def profile_dataset(
                 "approx_unique": int(series.n_unique()),
             }
         )
+
+    preview_dicts = preview_df.to_dicts() if total else []
+    del sample, preview_df
+    gc.collect()
 
     error_count = (
         sum(v.get("invalid_count", 0) for v in invalid_dates.values())
@@ -167,5 +173,5 @@ def profile_dataset(
             "error_count": error_count,
             "warning_count": warning_count,
         },
-        "preview": preview_df.to_dicts() if total else [],
+        "preview": preview_dicts,
     }

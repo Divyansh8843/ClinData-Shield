@@ -7,6 +7,7 @@ import shutil
 from pathlib import Path
 from typing import Any
 
+import duckdb
 import polars as pl
 
 from app.ingestion.schema_map import detect_dataset_type, validate_required_columns
@@ -43,15 +44,20 @@ def copy_sample_dataset(sample_path: Path, destination: Path) -> Path:
 
 
 def inspect_csv(path: Path) -> dict[str, Any]:
-    preview = pl.read_csv(path, n_rows=10, infer_schema_length=10000, ignore_errors=True)
+    preview = pl.read_csv(path, n_rows=10, infer_schema_length=2000, ignore_errors=True, low_memory=True)
     columns = preview.columns
-    # Count rows efficiently with ignore_errors for large/ragged official CSVs
-    row_count = (
-        pl.scan_csv(path, infer_schema_length=10000, ignore_errors=True, low_memory=True)
-        .select(pl.len())
-        .collect()
-        .item()
-    )
+    # Count rows with bounded DuckDB streaming (tiny RAM even on 200+ MB CSVs)
+    escaped = str(path.resolve()).replace("\\", "/").replace("'", "''")
+    con = duckdb.connect()
+    try:
+        con.execute("SET memory_limit='128MB'; SET threads=1; SET preserve_insertion_order=false;")
+        row_count = int(
+            con.execute(
+                f"SELECT COUNT(*) FROM read_csv_auto('{escaped}', all_varchar=true, ignore_errors=true, sample_size=2000)"
+            ).fetchone()[0]
+        )
+    finally:
+        con.close()
     dataset_type = detect_dataset_type(path.name, columns)
     schema_errors = (
         validate_required_columns(dataset_type, columns) if dataset_type else ["Unable to detect dataset type"]
