@@ -26,8 +26,8 @@ const nav = [
 
 function SidebarNav({ onNavigate }: { onNavigate?: () => void }) {
   return (
-    <>
-      <div className="border-b border-white/10 px-5 py-5">
+    <div className="flex h-full min-h-0 flex-col">
+      <div className="shrink-0 border-b border-white/10 px-5 py-5">
         <div className="flex items-center gap-3">
           <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-teal-500/20 text-teal-300">
             <Shield className="h-5 w-5" />
@@ -43,7 +43,7 @@ function SidebarNav({ onNavigate }: { onNavigate?: () => void }) {
         </div>
       </div>
 
-      <nav className="flex-1 space-y-0.5 overflow-y-auto px-3 py-4">
+      <nav className="min-h-0 flex-1 space-y-0.5 overflow-y-auto px-3 py-4">
         {nav.map(({ to, label, icon: Icon, end }) => (
           <NavLink
             key={to}
@@ -65,11 +65,11 @@ function SidebarNav({ onNavigate }: { onNavigate?: () => void }) {
         ))}
       </nav>
 
-      <div className="border-t border-white/10 px-5 py-4">
+      <div className="shrink-0 border-t border-white/10 px-5 py-4">
         <p className="text-[11px] text-slate-500">Clinical research platform</p>
         <p className="text-[11px] text-slate-600">v1.0 · Local API</p>
       </div>
-    </>
+    </div>
   )
 }
 
@@ -77,9 +77,9 @@ export function AppLayout() {
   const [mobileOpen, setMobileOpen] = useState(false)
 
   return (
-    <div className="flex min-h-screen w-full min-w-0">
-      {/* Desktop sidebar */}
-      <aside className="hidden w-60 shrink-0 flex-col bg-navy text-white lg:flex">
+    <div className="flex h-dvh w-full min-w-0 overflow-hidden">
+      {/* Desktop sidebar — fixed height, does not scroll with page */}
+      <aside className="hidden h-full w-60 shrink-0 flex-col overflow-hidden bg-navy text-white lg:flex">
         <SidebarNav />
       </aside>
 
@@ -106,9 +106,9 @@ export function AppLayout() {
         </div>
       )}
 
-      <div className="flex min-w-0 flex-1 flex-col">
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
         {/* Mobile top bar */}
-        <header className="sticky top-0 z-40 flex items-center gap-3 border-b border-slate-200 bg-white px-4 py-3 lg:hidden">
+        <header className="z-40 flex shrink-0 items-center gap-3 border-b border-slate-200 bg-white px-4 py-3 lg:hidden">
           <button
             type="button"
             className="rounded-md p-2 text-navy hover:bg-slate-100"
@@ -125,7 +125,8 @@ export function AppLayout() {
           </div>
         </header>
 
-        <main className="min-w-0 flex-1 overflow-x-hidden overflow-y-auto">
+        {/* Only the right content pane scrolls */}
+        <main className="min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto">
           <div className="mx-auto w-full max-w-7xl px-4 py-5 sm:px-6 sm:py-8 lg:px-8">
             <Outlet />
           </div>

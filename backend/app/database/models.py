@@ -34,7 +34,12 @@ class Dataset(Base):
         DateTime, default=datetime.utcnow, onupdate=datetime.utcnow
     )
 
-    quality_reports = relationship("DataQualityReport", back_populates="dataset")
+    quality_reports = relationship(
+        "DataQualityReport",
+        back_populates="dataset",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+    )
 
 
 class ProcessingRun(Base):
@@ -58,7 +63,9 @@ class DataQualityReport(Base):
     __tablename__ = "data_quality_reports"
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
-    dataset_id: Mapped[str] = mapped_column(String(36), ForeignKey("datasets.id"))
+    dataset_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("datasets.id", ondelete="CASCADE"), nullable=False
+    )
     processing_run_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
     summary: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     missing_values: Mapped[dict | None] = mapped_column(JSON, nullable=True)

@@ -1,5 +1,5 @@
 import { useCallback, useRef, useState } from 'react'
-import { Upload, Database, Play, Eye, CloudUpload } from 'lucide-react'
+import { Upload, Database, Play, Eye, CloudUpload, Trash2 } from 'lucide-react'
 import { PageHeader } from '@/components/PageHeader'
 import { DemoBanner } from '@/components/DemoBanner'
 import { ErrorState } from '@/components/ErrorState'
@@ -28,6 +28,7 @@ import {
   useRunPipeline,
   useDatasetProfile,
   usePipelineRuns,
+  useClearDatasets,
 } from '@/hooks/useDatasets'
 import { cn, formatBytes, formatDate, formatNumber, getErrorMessage } from '@/lib/utils'
 
@@ -43,10 +44,13 @@ export function DatasetsPage() {
   const upload = useUploadDatasets()
   const loadDemo = useLoadDemo()
   const loadCoherent = useLoadCoherent()
+  const clearAll = useClearDatasets()
   const pipeline = useRunPipeline()
   const profile = useDatasetProfile(previewId)
 
   const hasDemo = datasets?.some((d) => d.is_demo_data)
+  const hasOfficial = datasets?.some((d) => !d.is_demo_data)
+  const mixed = Boolean(hasDemo && hasOfficial)
 
   const handleUpload = useCallback(
     async (files: FileList | File[] | null) => {
@@ -62,7 +66,7 @@ export function DatasetsPage() {
       try {
         const created = await upload.mutateAsync(csvOnly)
         setActionInfo(
-          `Uploaded ${created.length} file(s): ${created.map((d) => d.dataset_type).join(', ')}. Next: Process Pipeline, then run Research.`,
+          `Clean slate + uploaded ${created.length} official file(s): ${created.map((d) => d.dataset_type).join(', ')}. Next: Process Pipeline, then Research.`,
         )
       } catch (e) {
         setActionError(getErrorMessage(e))
@@ -77,7 +81,7 @@ export function DatasetsPage() {
     try {
       const created = await loadDemo.mutateAsync()
       setActionInfo(
-        `Loaded ${created.length} synthetic demo datasets (expected cohort = 3). Click Process Pipeline, then Research.`,
+        `Clean slate + loaded ${created.length} synthetic demo datasets (expected cohort = 3). Process Pipeline, then Research.`,
       )
     } catch (e) {
       setActionError(getErrorMessage(e))
@@ -90,13 +94,25 @@ export function DatasetsPage() {
     try {
       const created = await loadCoherent.mutateAsync()
       setActionInfo(
-        `Loaded ${created.length} official datasets from coherent-clinical-data-csv. Process Pipeline, then Research.`,
+        `Clean slate + loaded ${created.length} official datasets. Process Pipeline, then Research.`,
       )
     } catch (e) {
       const msg = getErrorMessage(e)
       setActionError(
         `${msg} Tip for Render/production: drag-and-drop the four official CSVs instead of Load Official.`,
       )
+    }
+  }
+
+  const handleClear = async () => {
+    setActionError(null)
+    setActionInfo(null)
+    try {
+      const result = await clearAll.mutateAsync('all')
+      setPreviewId(null)
+      setActionInfo(`Cleared ${result.removed} dataset(s). Load Demo OR upload official CSVs — not both.`)
+    } catch (e) {
+      setActionError(getErrorMessage(e))
     }
   }
 
@@ -115,7 +131,7 @@ export function DatasetsPage() {
     <div className="w-full min-w-0">
       <PageHeader
         title="Dataset Management"
-        description="Upload clinical CSVs (drag & drop), load demo data, or process official coherent files"
+        description="Use Demo OR Official — never both. Load/upload always starts from a clean slate."
         actions={
           <>
             <input
@@ -135,7 +151,7 @@ export function DatasetsPage() {
               loading={upload.isPending}
             >
               <Upload className="h-4 w-4" />
-              Upload CSV
+              Upload Official
             </Button>
             <Button variant="secondary" onClick={() => void handleLoadDemo()} loading={loadDemo.isPending}>
               <Database className="h-4 w-4" />
@@ -150,9 +166,18 @@ export function DatasetsPage() {
               Load Official
             </Button>
             <Button
+              variant="outline"
+              onClick={() => void handleClear()}
+              loading={clearAll.isPending}
+              disabled={!datasets?.length}
+            >
+              <Trash2 className="h-4 w-4" />
+              Clear All
+            </Button>
+            <Button
               onClick={() => void handleProcess()}
               loading={pipeline.isPending}
-              disabled={!datasets?.length}
+              disabled={!datasets?.length || mixed}
             >
               <Play className="h-4 w-4" />
               Process Pipeline
@@ -162,6 +187,13 @@ export function DatasetsPage() {
       />
 
       {hasDemo && <DemoBanner />}
+
+      {mixed && (
+        <div className="mb-4 rounded-md border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+          Demo and Official datasets are both loaded. Click <strong>Clear All</strong>, then use only one
+          source before processing.
+        </div>
+      )}
 
       <Card
         className={cn(
@@ -191,11 +223,11 @@ export function DatasetsPage() {
             <CloudUpload className="h-6 w-6" />
           </div>
           <div>
-            <p className="text-sm font-semibold text-navy">Drag & drop CSV files here</p>
+            <p className="text-sm font-semibold text-navy">Drag & drop official CSVs here</p>
             <p className="mt-1 max-w-xl text-xs text-slate-500">
               Upload <code>patients.csv</code>, <code>conditions.csv</code>,{' '}
-              <code>medications.csv</code>, and <code>observations.csv</code>. On production hosts,
-              this is the correct way to load the official coherent datasets.
+              <code>medications.csv</code>, and <code>observations.csv</code>. This replaces any
+              existing data (clean slate) — do not mix with Load Demo.
             </p>
           </div>
           <Button
@@ -257,7 +289,7 @@ export function DatasetsPage() {
             <div className="p-4">
               <EmptyState
                 title="No datasets loaded"
-                description="Drag & drop the four CSVs, click Upload, or Load Demo to begin. Official coherent files must be uploaded in production."
+                description="Load Demo for a quick walkthrough (cohort = 3), or upload the four official CSVs. Never mix both sources."
                 action={
                   <div className="flex flex-wrap gap-2">
                     <Button size="sm" onClick={() => void handleLoadDemo()} loading={loadDemo.isPending}>

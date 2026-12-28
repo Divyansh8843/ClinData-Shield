@@ -282,20 +282,23 @@ def _build_styles() -> dict[str, ParagraphStyle]:
             "CenterBig",
             parent=base["Normal"],
             fontName="Helvetica-Bold",
-            fontSize=28,
+            fontSize=26,
             textColor=TEAL,
             alignment=TA_CENTER,
-            spaceBefore=4,
-            spaceAfter=2,
+            leading=30,
+            spaceBefore=0,
+            spaceAfter=0,
         ),
         "center_label": ParagraphStyle(
             "CenterLabel",
             parent=base["Normal"],
             fontName="Helvetica",
-            fontSize=9,
+            fontSize=8,
             textColor=SLATE,
             alignment=TA_CENTER,
-            spaceAfter=8,
+            leading=11,
+            spaceBefore=0,
+            spaceAfter=0,
         ),
         "footer": ParagraphStyle(
             "Footer",
@@ -364,33 +367,52 @@ def _header_table(styles: dict[str, ParagraphStyle], is_demo_data: bool) -> Tabl
     return table
 
 
+def _kpi_cell(value: str, label: str, styles: dict[str, ParagraphStyle]) -> Table:
+    """One KPI tile: large value above label (no overlap)."""
+    inner = Table(
+        [
+            [Paragraph(value, styles["center_big"])],
+            [Paragraph(label, styles["center_label"])],
+        ],
+        colWidths=[1.65 * inch],
+    )
+    inner.setStyle(
+        TableStyle(
+            [
+                ("ALIGN", (0, 0), (-1, -1), "CENTER"),
+                ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+                ("TOPPADDING", (0, 0), (-1, 0), 8),
+                ("BOTTOMPADDING", (0, 0), (-1, 0), 4),
+                ("TOPPADDING", (0, 1), (-1, 1), 2),
+                ("BOTTOMPADDING", (0, 1), (-1, 1), 8),
+                ("LEFTPADDING", (0, 0), (-1, -1), 4),
+                ("RIGHTPADDING", (0, 0), (-1, -1), 4),
+            ]
+        )
+    )
+    return inner
+
+
 def _kpi_row(styles: dict[str, ParagraphStyle], result: dict[str, Any]) -> Table:
     total = result.get("total_patients_evaluated")
     cohort = result.get("cohort_count")
-    cells = [
-        [
-            Paragraph(str(cohort), styles["center_big"]),
-            Paragraph(_safe(total), styles["center_big"]),
-            Paragraph(_pct(cohort, total), styles["center_big"]),
-            Paragraph(f"{result.get('execution_duration_ms', '—')} ms", styles["center_big"]),
-        ],
-        [
-            Paragraph("Verified Cohort", styles["center_label"]),
-            Paragraph("Patients Evaluated", styles["center_label"]),
-            Paragraph("Cohort Rate", styles["center_label"]),
-            Paragraph("Engine Runtime", styles["center_label"]),
-        ],
+    runtime = result.get("execution_duration_ms")
+    tiles = [
+        _kpi_cell(_safe(cohort, "0"), "Verified Cohort", styles),
+        _kpi_cell(_safe(total, "0"), "Patients Evaluated", styles),
+        _kpi_cell(_pct(cohort, total), "Cohort Rate", styles),
+        _kpi_cell(f"{_safe(runtime, '—')} ms", "Engine Runtime", styles),
     ]
-    table = Table(cells, colWidths=[1.75 * inch] * 4)
+    table = Table([tiles], colWidths=[1.75 * inch] * 4)
     table.setStyle(
         TableStyle(
             [
                 ("BACKGROUND", (0, 0), (-1, -1), LIGHT),
                 ("BOX", (0, 0), (-1, -1), 1, BORDER),
                 ("INNERGRID", (0, 0), (-1, -1), 0.5, BORDER),
-                ("TOPPADDING", (0, 0), (-1, 0), 10),
-                ("BOTTOMPADDING", (0, 1), (-1, 1), 8),
                 ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+                ("LEFTPADDING", (0, 0), (-1, -1), 2),
+                ("RIGHTPADDING", (0, 0), (-1, -1), 2),
             ]
         )
     )

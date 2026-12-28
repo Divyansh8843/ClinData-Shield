@@ -5,12 +5,12 @@ from __future__ import annotations
 import uuid
 from pathlib import Path
 
-from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_db
 from app.audit.service import log_event
-from app.bootstrap import prune_missing_dataset_files
+from app.bootstrap import clear_datasets, prune_missing_dataset_files
 from app.config import get_settings
 from app.database.models import DataQualityReport, Dataset
 from app.ingestion.loader import inspect_csv
@@ -39,9 +39,12 @@ async def upload_datasets(
     files: list[UploadFile] = File(...),
     db: Session = Depends(get_db),
 ) -> list[Dataset]:
-    """Upload one or more CSVs (drag-and-drop / multi-select). Streams to disk."""
+    """Upload official CSVs. Clears any demo datasets first (no Demo+Official mix)."""
     if not files:
         raise HTTPException(status_code=400, detail="No files uploaded")
+
+    # Uploads are always treated as official — wipe demo (+ prior uploads) for a clean slate
+    clear_datasets(db, mode="all")
 
     settings = get_settings()
     created: list[Dataset] = []
@@ -137,6 +140,8 @@ async def upload_datasets(
 
 @router.post("/load-demo", response_model=list[DatasetOut])
 def load_demo(db: Session = Depends(get_db)) -> list[Dataset]:
+    """Load synthetic demo CSVs after wiping any existing datasets (clean slate)."""
+    clear_datasets(db, mode="all")
     try:
         created = load_sample_datasets(db)
     except Exception as exc:  # noqa: BLE001
@@ -151,10 +156,28 @@ def load_demo(db: Session = Depends(get_db)) -> list[Dataset]:
 
 @router.post("/load-coherent", response_model=list[DatasetOut])
 def load_coherent(db: Session = Depends(get_db)) -> list[Dataset]:
+    """Load official coherent folder after wiping any existing datasets (clean slate)."""
+    clear_datasets(db, mode="all")
     try:
         return load_coherent_datasets(db)
     except FileNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@router.post("/clear")
+def clear_all_datasets(
+    mode: str = Query("all", pattern="^(all|demo|official)$"),
+    db: Session = Depends(get_db),
+):
+    """Clean slate: remove datasets (all|demo|official) and related results/reports."""
+    result = clear_datasets(db, mode=mode)
+    log_event(
+        db,
+        "datasets_cleared",
+        resource_type="dataset",
+        details=result,
+    )
+    return result
 
 
 @router.delete("/stale")

@@ -55,6 +55,11 @@ export const api = {
   loadCoherentDatasets: () =>
     apiClient.post<Dataset[]>('/api/datasets/load-coherent').then((r) => r.data),
 
+  clearDatasets: (mode: 'all' | 'demo' | 'official' = 'all') =>
+    apiClient
+      .post<{ removed: number; mode: string }>(`/api/datasets/clear?mode=${mode}`)
+      .then((r) => r.data),
+
   // Pipeline
   runPipeline: (datasetIds?: string[]) =>
     apiClient

@@ -32,12 +32,19 @@ def run_pipeline(db: Session, dataset_ids: list[str] | None = None) -> Processin
     db.refresh(run)
 
     try:
-        query = db.query(Dataset)
+        query = db.query(Dataset).filter(Dataset.status != "missing_file")
         if dataset_ids:
             query = query.filter(Dataset.id.in_(dataset_ids))
         datasets = query.order_by(Dataset.created_at.asc()).all()
         if not datasets:
             raise ValueError("No datasets available to process")
+
+        demo_flags = {bool(ds.is_demo_data) for ds in datasets}
+        if len(demo_flags) > 1:
+            raise ValueError(
+                "Mixed demo and official datasets detected. "
+                "Use Clear All, then Load Demo OR upload official CSVs — never both."
+            )
 
         # Prefer latest of each type when duplicates exist
         by_type: dict[str, Dataset] = {}

@@ -49,6 +49,21 @@ export function useLoadCoherent() {
   })
 }
 
+export function useClearDatasets() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (mode: 'all' | 'demo' | 'official' = 'all') => api.clearDatasets(mode),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ['datasets'] })
+      void qc.invalidateQueries({ queryKey: ['pipeline'] })
+      void qc.invalidateQueries({ queryKey: ['quality'] })
+      void qc.invalidateQueries({ queryKey: ['dashboard'] })
+      void qc.invalidateQueries({ queryKey: ['clinical'] })
+      void qc.invalidateQueries({ queryKey: ['reports'] })
+    },
+  })
+}
+
 export function useRunPipeline() {
   const qc = useQueryClient()
   return useMutation({

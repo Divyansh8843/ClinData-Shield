@@ -43,6 +43,29 @@ def get_db() -> Generator[Session, None, None]:
 
 
 def init_db() -> None:
+    """Create all metadata tables if missing (Neon/Postgres + SQLite)."""
     from app.database import models  # noqa: F401
 
     Base.metadata.create_all(bind=engine)
+    # Verify critical tables exist (helps diagnose partial Neon schemas)
+    from sqlalchemy import inspect
+
+    inspector = inspect(engine)
+    required = {
+        "datasets",
+        "processing_runs",
+        "data_quality_reports",
+        "clinical_queries",
+        "query_results",
+        "audit_logs",
+        "generated_reports",
+    }
+    existing = set(inspector.get_table_names())
+    missing = required - existing
+    if missing:
+        # Retry once — some managed DBs need a second pass after first create
+        Base.metadata.create_all(bind=engine)
+        existing = set(inspect(engine).get_table_names())
+        missing = required - existing
+        if missing:
+            raise RuntimeError(f"Database tables still missing after create_all: {sorted(missing)}")
