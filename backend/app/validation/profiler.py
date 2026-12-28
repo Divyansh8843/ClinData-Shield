@@ -32,13 +32,19 @@ def profile_dataset(
 ) -> dict[str, Any]:
     schema = DATASET_SCHEMAS.get(dataset_type, {})
     # ignore_errors: some official CSVs have ragged / quoted edge rows
-    lazy = pl.scan_csv(path, infer_schema_length=10000, ignore_errors=True)
+    lazy = pl.scan_csv(path, infer_schema_length=10000, ignore_errors=True, low_memory=True)
     total = int(lazy.select(pl.len()).collect().item())
 
     # Materialize a bounded sample for column-level null/empty stats + preview
-    sample_n = min(total, 50_000) if total else 0
+    sample_n = min(total, 20_000) if total else 0
     sample = (
-        pl.read_csv(path, n_rows=sample_n or 1, infer_schema_length=10000, ignore_errors=True)
+        pl.read_csv(
+            path,
+            n_rows=sample_n or 1,
+            infer_schema_length=10000,
+            ignore_errors=True,
+            low_memory=True,
+        )
         if total
         else pl.DataFrame()
     )
@@ -60,9 +66,10 @@ def profile_dataset(
         }
 
     # Exact duplicate count on full file can be expensive; use sample for large sets
-    if total <= 200_000 and total > 0:
-        full = pl.read_csv(path, infer_schema_length=10000, ignore_errors=True)
+    if total <= 100_000 and total > 0:
+        full = pl.read_csv(path, infer_schema_length=10000, ignore_errors=True, low_memory=True)
         duplicates = {"exact_duplicate_rows": int(full.height - full.unique().height), "scope": "full"}
+        del full
     else:
         duplicates = {
             "exact_duplicate_rows": int(sample.height - sample.unique().height) if total else 0,
@@ -91,7 +98,7 @@ def profile_dataset(
     if patients_path and patients_path.exists() and dataset_type != "patients":
         id_col = schema.get("id_column", "PATIENT")
         patient_ids = (
-            pl.scan_csv(patients_path, infer_schema_length=10000)
+            pl.scan_csv(patients_path, infer_schema_length=10000, ignore_errors=True, low_memory=True)
             .select(pl.col("Id").cast(pl.Utf8).alias("pid"))
             .unique()
         )

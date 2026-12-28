@@ -62,6 +62,8 @@ def list_runs(db: Session = Depends(get_db)):
             "status": r.status,
             "stage": r.stage,
             "progress_pct": r.progress_pct,
+            "message": r.message,
+            "error": r.error,
             "is_demo_data": r.is_demo_data,
             "duration_ms": r.duration_ms,
             "created_at": r.created_at,

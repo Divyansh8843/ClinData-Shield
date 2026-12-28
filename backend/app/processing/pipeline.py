@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import gc
 import shutil
 from datetime import datetime
 from pathlib import Path
@@ -84,19 +85,21 @@ def run_pipeline(db: Session, dataset_ids: list[str] | None = None) -> Processin
 
             processed_dir = data_dir / "processed" / run.id
             parquet_path = processed_dir / f"{ds.dataset_type}.parquet"
-            tmp_csv = processed_dir / f"{ds.dataset_type}.csv"
-            pseudonymize_file(raw, tmp_csv, ds.dataset_type)
-            df = read_csv(tmp_csv)
-            write_parquet(df, parquet_path)
-            tmp_csv.unlink(missing_ok=True)
+            # Stream-pseudonymize directly from CSV to Parquet (low peak RAM for large observations.csv)
+            pseudonymize_file(raw, parquet_path, ds.dataset_type)
 
             ds.processed_path = str(parquet_path)
             ds.record_count = profile["record_count"]
-            ds.schema_json = {"columns": [c["name"] for c in profile["column_profile"]]}
+            ds.schema_json = {
+                "columns": [c["name"] for c in profile["column_profile"]],
+                "preview": profile.get("preview", [])[:10],
+            }
             ds.status = "processed"
             ds.is_demo_data = ds.is_demo_data or "sample" in str(raw).replace("\\", "/").lower()
             run.is_demo_data = run.is_demo_data or ds.is_demo_data
             db.commit()
+            del profile
+            gc.collect()
 
         run.status = "completed"
         run.stage = "done"

@@ -239,14 +239,36 @@ def get_profile(dataset_id: str, db: Session = Depends(get_db)) -> DatasetProfil
         .first()
     )
     if report:
+        preview_rows = []
+        if isinstance(ds.schema_json, dict) and isinstance(ds.schema_json.get("preview"), list):
+            preview_rows = ds.schema_json["preview"][:10]
+        elif ds.raw_path and Path(ds.raw_path).exists():
+            try:
+                import polars as pl
+
+                preview_rows = (
+                    pl.read_csv(
+                        Path(ds.raw_path),
+                        n_rows=10,
+                        infer_schema_length=0,
+                        ignore_errors=True,
+                    ).to_dicts()
+                )
+            except Exception:  # noqa: BLE001
+                preview_rows = []
+        col_profile = report.column_profile if isinstance(report.column_profile, list) else []
         profile = {
+            "dataset_type": ds.dataset_type,
+            "record_count": ds.record_count,
+            "column_count": len(col_profile),
             "summary": report.summary,
             "missing_values": report.missing_values,
             "duplicates": report.duplicates,
             "invalid_dates": report.invalid_dates,
             "invalid_references": report.invalid_references,
             "unit_issues": report.unit_issues,
-            "column_profile": report.column_profile,
+            "column_profile": col_profile,
+            "preview": preview_rows,
         }
         return DatasetProfileOut(dataset_id=ds.id, profile=profile, is_demo_data=ds.is_demo_data)
 

@@ -43,10 +43,15 @@ def copy_sample_dataset(sample_path: Path, destination: Path) -> Path:
 
 
 def inspect_csv(path: Path) -> dict[str, Any]:
-    preview = read_csv(path, n_rows=5)
+    preview = pl.read_csv(path, n_rows=10, infer_schema_length=10000, ignore_errors=True)
     columns = preview.columns
-    # Count rows efficiently
-    row_count = pl.scan_csv(path).select(pl.len()).collect().item()
+    # Count rows efficiently with ignore_errors for large/ragged official CSVs
+    row_count = (
+        pl.scan_csv(path, infer_schema_length=10000, ignore_errors=True, low_memory=True)
+        .select(pl.len())
+        .collect()
+        .item()
+    )
     dataset_type = detect_dataset_type(path.name, columns)
     schema_errors = (
         validate_required_columns(dataset_type, columns) if dataset_type else ["Unable to detect dataset type"]
@@ -59,7 +64,7 @@ def inspect_csv(path: Path) -> dict[str, Any]:
         "file_size_bytes": path.stat().st_size,
         "fingerprint": file_fingerprint(path),
         "schema_errors": schema_errors,
-        "preview": preview.head(5).to_dicts(),
+        "preview": preview.head(10).to_dicts(),
     }
 
 

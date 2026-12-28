@@ -133,26 +133,60 @@ class ClinicalEngine:
         medications_path: Path,
         observations_path: Path,
     ) -> None:
-        def load(path: Path) -> pl.DataFrame:
+        """Create streaming DuckDB views directly over Parquet/CSV (low memory)."""
+
+        def register_view(view_name: str, path: Path, mapping: dict[str, list[str]]) -> None:
+            escaped = str(path.resolve()).replace("\\", "/").replace("'", "''")
             if path.suffix.lower() == ".parquet":
-                return pl.read_parquet(path)
-            return pl.read_csv(path, infer_schema_length=10000, ignore_errors=False)
+                source_sql = f"read_parquet('{escaped}')"
+            else:
+                source_sql = f"read_csv_auto('{escaped}', ignore_errors=true, sample_size=10000)"
 
-        patients = load(patients_path)
-        conditions = load(conditions_path)
-        medications = load(medications_path)
-        observations = load(observations_path)
+            cols = [row[0] for row in con.execute(f"SELECT * FROM {source_sql} LIMIT 0").description]
+            cols_lower = {c.lower(): c for c in cols}
+            select_parts: list[str] = []
+            used_canonical: set[str] = set()
 
-        # Normalize expected column names for Synthea-like schemas.
-        patients = self._ensure_columns(
-            patients,
+            for canonical, aliases in mapping.items():
+                if canonical in cols:
+                    select_parts.append(f'"{canonical}" AS "{canonical}"')
+                    used_canonical.add(canonical)
+                    continue
+                matched = None
+                for alias in aliases:
+                    if alias in cols:
+                        matched = alias
+                        break
+                    if alias.lower() in cols_lower:
+                        matched = cols_lower[alias.lower()]
+                        break
+                if matched:
+                    select_parts.append(f'"{matched}" AS "{canonical}"')
+                    used_canonical.add(canonical)
+
+            # Ensure all remaining columns are still available
+            already_aliased = set()
+            for part in select_parts:
+                src_col = part.split('"')[1]
+                already_aliased.add(src_col)
+            for c in cols:
+                if c not in already_aliased and c not in used_canonical:
+                    select_parts.append(f'"{c}"')
+
+            projection = ", ".join(select_parts) if select_parts else "*"
+            con.execute(f"CREATE OR REPLACE TEMP VIEW {view_name} AS SELECT {projection} FROM {source_sql}")
+
+        register_view(
+            "patients_raw",
+            patients_path,
             {
                 "Id": ["Id", "ID", "PATIENT_ID", "id"],
                 "BIRTHDATE": ["BIRTHDATE", "BIRTH_DATE", "birthdate"],
             },
         )
-        conditions = self._ensure_columns(
-            conditions,
+        register_view(
+            "conditions_raw",
+            conditions_path,
             {
                 "PATIENT": ["PATIENT", "PATIENT_ID", "patient"],
                 "CODE": ["CODE", "code"],
@@ -160,8 +194,9 @@ class ClinicalEngine:
                 "START": ["START", "START_DATE", "start"],
             },
         )
-        medications = self._ensure_columns(
-            medications,
+        register_view(
+            "medications_raw",
+            medications_path,
             {
                 "PATIENT": ["PATIENT", "PATIENT_ID", "patient"],
                 "CODE": ["CODE", "code"],
@@ -169,8 +204,9 @@ class ClinicalEngine:
                 "START": ["START", "START_DATE", "start"],
             },
         )
-        observations = self._ensure_columns(
-            observations,
+        register_view(
+            "observations_raw",
+            observations_path,
             {
                 "PATIENT": ["PATIENT", "PATIENT_ID", "patient"],
                 "CODE": ["CODE", "code"],
@@ -180,11 +216,6 @@ class ClinicalEngine:
                 "UNITS": ["UNITS", "UNIT", "units"],
             },
         )
-
-        con.register("patients_raw", patients.to_arrow())
-        con.register("conditions_raw", conditions.to_arrow())
-        con.register("medications_raw", medications.to_arrow())
-        con.register("observations_raw", observations.to_arrow())
 
     @staticmethod
     def _ensure_columns(df: pl.DataFrame, mapping: dict[str, list[str]]) -> pl.DataFrame:

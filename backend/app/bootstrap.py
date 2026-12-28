@@ -165,6 +165,37 @@ def repair_orphaned_quality_reports() -> int:
         session.close()
 
 
+def recover_stale_running_runs() -> int:
+    """Mark any processing runs left in 'running' state after a server restart as failed."""
+    from datetime import datetime
+    from app.database.models import ProcessingRun
+
+    session = SessionLocal()
+    try:
+        stale = session.query(ProcessingRun).filter(ProcessingRun.status == "running").all()
+        for run in stale:
+            run.status = "failed"
+            run.stage = "interrupted"
+            run.error = "Interrupted by server restart"
+            run.message = (
+                "Interrupted by server restart (e.g. Render memory limit or redeploy). "
+                "Please re-upload CSVs if missing and re-run the pipeline."
+            )
+            run.completed_at = datetime.utcnow()
+        if stale:
+            session.commit()
+            logger.warning("Recovered %s stale running pipeline run(s)", len(stale))
+        else:
+            session.rollback()
+        return len(stale)
+    except Exception:  # noqa: BLE001
+        session.rollback()
+        logger.exception("recover_stale_running_runs failed (non-fatal)")
+        return 0
+    finally:
+        session.close()
+
+
 def bootstrap_runtime() -> None:
     settings = get_settings()
     settings.data_dir
@@ -172,6 +203,7 @@ def bootstrap_runtime() -> None:
         ensure_sample_csvs()
     except Exception:  # noqa: BLE001
         logger.exception("ensure_sample_csvs failed (non-fatal)")
+    recover_stale_running_runs()
     repair_orphaned_quality_reports()
     prune_missing_dataset_files()
     logger.info(

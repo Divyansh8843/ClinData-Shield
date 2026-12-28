@@ -2,6 +2,7 @@ import { useCallback, useRef, useState } from 'react'
 import { Upload, Database, Play, Eye, CloudUpload, Trash2 } from 'lucide-react'
 import { PageHeader } from '@/components/PageHeader'
 import { DemoBanner } from '@/components/DemoBanner'
+import { DatasetPreview } from '@/components/DatasetPreview'
 import { ErrorState } from '@/components/ErrorState'
 import { EmptyState } from '@/components/EmptyState'
 import {
@@ -374,20 +375,37 @@ export function DatasetsPage() {
       </Card>
 
       {previewId && (
-        <Card className="mt-4">
-          <CardHeader>
-            <CardTitle>Dataset preview · {previewId.slice(0, 8)}…</CardTitle>
-          </CardHeader>
-          <CardContent>
-            {profile.isLoading && <SkeletonTable rows={3} />}
-            {profile.isError && <ErrorState error={profile.error} />}
-            {profile.data && (
-              <pre className="max-h-80 overflow-auto rounded-md bg-slate-50 p-4 text-xs text-slate-700">
-                {JSON.stringify(profile.data.profile, null, 2)}
-              </pre>
-            )}
-          </CardContent>
-        </Card>
+        <>
+          {profile.isLoading && (
+            <Card className="mt-4">
+              <CardHeader>
+                <CardTitle>Loading dataset preview…</CardTitle>
+              </CardHeader>
+              <CardContent>
+                <SkeletonTable rows={4} />
+              </CardContent>
+            </Card>
+          )}
+          {profile.isError && (
+            <Card className="mt-4">
+              <CardHeader>
+                <CardTitle>Dataset preview · {previewId.slice(0, 8)}…</CardTitle>
+              </CardHeader>
+              <CardContent>
+                <ErrorState error={profile.error} />
+              </CardContent>
+            </Card>
+          )}
+          {profile.data && (
+            <DatasetPreview
+              datasetId={previewId}
+              filename={datasets?.find((d) => d.id === previewId)?.filename}
+              isDemoData={profile.data.is_demo_data}
+              profile={profile.data.profile}
+              onClose={() => setPreviewId(null)}
+            />
+          )}
+        </>
       )}
 
       {runs && runs.length > 0 && (
@@ -403,6 +421,7 @@ export function DatasetsPage() {
                     <TableHead>Status</TableHead>
                     <TableHead>Stage</TableHead>
                     <TableHead>Progress</TableHead>
+                    <TableHead>Details</TableHead>
                     <TableHead>Duration</TableHead>
                     <TableHead>Created</TableHead>
                   </TableRow>
@@ -430,6 +449,9 @@ export function DatasetsPage() {
                       </TableCell>
                       <TableCell>{run.stage ?? '—'}</TableCell>
                       <TableCell>{run.progress_pct ?? 0}%</TableCell>
+                      <TableCell className="max-w-xs truncate text-xs text-slate-600" title={run.error || run.message || ''}>
+                        {run.error || run.message || '—'}
+                      </TableCell>
                       <TableCell>
                         {run.duration_ms != null ? `${run.duration_ms} ms` : '—'}
                       </TableCell>
